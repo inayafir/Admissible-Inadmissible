@@ -1,0 +1,40 @@
+{% extends 'base.html' %}
+{% block title %}Home - CHSS Medicine Lookup System{% endblock %}
+{% block content %}
+<section class="hero">
+  <h1 class="hero-title">Medicine lookup</h1>
+  <div class="search-wrap">
+    <form id="searchForm" autocomplete="off" method="GET" action="/search">
+      <input id="searchInput" name="q" type="text" placeholder="Search medicines..." aria-label="Search" />
+      <button type="submit" class="btn primary">Search</button>
+    </form>
+    <div id="autocomplete" class="autocomplete" role="listbox" aria-label="Autocomplete suggestions" hidden></div>
+  </div>
+
+  <div class="stats">
+    <div class="stat-card">
+      <div class="stat-label">Total Medicines</div>
+      <div class="stat-value" id="statTotal">0</div>
+    </div>
+    <div class="stat-card">
+      <div class="stat-label">Admissible Medicines</div>
+      <div class="stat-value" id="statAdmissible">0</div>
+    </div>
+    <div class="stat-card">
+      <div class="stat-label">Inadmissible Medicines</div>
+      <div class="stat-value" id="statInadmissible">0</div>
+    </div>
+  </div>
+
+  <div class="hint">Type a medicine name (partial matches supported). Suggestions appear instantly.</div>
+</section>
+{% endblock %}
+{% block scripts %}
+<script>
+  window.CHSS_AUTOCOMPLETE_ENDPOINT = '/api/autocomplete';
+  window.CHSS_STATS_ENDPOINT = '/api/stats';
+  window.CHSS_SEARCH_ENDPOINT = '/search';
+</script>
+<script src="/static/js/home.js"></script>
+{% endblock %}
+

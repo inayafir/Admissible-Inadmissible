@@ -1,0 +1,90 @@
+{% extends 'base.html' %}
+{% block title %}Manage Medicines - CHSS Medicine Lookup System{% endblock %}
+{% block content %}
+<section class="card">
+  <div class="page-header">
+    <h2>Manage Medicines</h2>
+    <div class="subhead">Add, edit, delete, import, and export the medicine list.</div>
+  </div>
+
+  <div class="toolbar">
+    <input id="manageSearch" class="input" type="text" placeholder="Search medicines..." aria-label="Search medicines" />
+
+    <div class="toolbar-right">
+      <button class="btn primary" id="openAddModal">Add Medicine</button>
+
+      <form id="importForm" class="inline" method="POST" action="/api/import" enctype="multipart/form-data">
+        <input type="file" id="importFile" name="file" accept=".xlsx" style="display:none" />
+        <button type="button" class="btn" id="importBtn">Import Excel</button>
+      </form>
+
+      <form class="inline" method="POST" action="/api/export/excel">
+        <button type="submit" class="btn">Export to Excel</button>
+      </form>
+
+      <form class="inline" method="POST" action="/api/export/pdf">
+        <button type="submit" class="btn">Export to PDF</button>
+      </form>
+    </div>
+  </div>
+
+  <div id="toast" class="toast" style="display:none"></div>
+
+  <div class="table-wrap">
+    <table class="table">
+      <thead>
+        <tr>
+          <th>Medicine Name</th>
+          <th>Category</th>
+          <th>Actions</th>
+        </tr>
+      </thead>
+      <tbody id="medicinesTbody">
+        Loading...
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<!-- Add/Edit Modal -->
+<div class="modal" id="medicineModal" aria-hidden="true">
+  <div class="modal-card">
+    <div class="modal-header">
+      <h3 id="modalTitle">Add Medicine</h3>
+      <button class="icon-btn" id="closeModal" aria-label="Close">✕</button>
+    </div>
+
+    <form id="medicineForm" class="modal-body">
+      <input type="hidden" id="medicineId" />
+
+      <label class="field">
+        <span>Medicine Name</span>
+        <input id="medicineName" class="input" type="text" required minlength="1" />
+      </label>
+
+      <label class="field">
+        <span>Category</span>
+        <select id="medicineCategory" class="input" required>
+          <option value="Admissible">Admissible</option>
+          <option value="Inadmissible">Inadmissible</option>
+        </select>
+      </label>
+
+      <div class="modal-actions">
+        <button type="submit" class="btn primary" id="saveMedicineBtn">Save</button>
+        <button type="button" class="btn" id="cancelModal">Cancel</button>
+      </div>
+      <div class="form-note" id="modalError" style="display:none"></div>
+    </form>
+  </div>
+</div>
+{% endblock %}
+{% block scripts %}
+<script>
+  window.CHSS_MANAGE_LIST_ENDPOINT = '/api/medicines';
+  window.CHSS_MANAGE_SAVE_ENDPOINT = '/api/medicines/save';
+  window.CHSS_MANAGE_DELETE_ENDPOINT = '/api/medicines/delete';
+</script>
+<script src="/static/js/manage.js"></script>
+{% endblock %}
+

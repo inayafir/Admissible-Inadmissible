@@ -1,0 +1,38 @@
+{% extends 'base.html' %}
+{% block title %}Search Result - CHSS Medicine Lookup System{% endblock %}
+{% block content %}
+<section class="card">
+  <h2>Search Result</h2>
+
+  {% if not found %}
+    <div class="empty">Medicine not found.</div>
+  {% else %}
+    <div class="result-row">
+      <div class="result-label">Medicine Name</div>
+      <div class="result-value">{{ medicine.MedicineName }}</div>
+    </div>
+
+    <div class="result-row">
+      <div class="result-label">Category</div>
+      <div class="result-value">{{ medicine.Category }}</div>
+    </div>
+
+    <div class="result-row">
+      <div class="result-label">Status</div>
+      <div class="result-value">
+        {% if medicine.Category == 'Admissible' %}
+          <span class="badge badge-green">✅ Admissible</span>
+        {% else %}
+          <span class="badge badge-red">❌ Inadmissible</span>
+        {% endif %}
+      </div>
+    </div>
+  {% endif %}
+
+  <div class="actions">
+    <a class="btn" href="/">Back to search</a>
+    <a class="btn" href="/manage">Manage Medicines</a>
+  </div>
+</section>
+{% endblock %}
+
