@@ -1,454 +1,312 @@
-"""CHSS Medicine Lookup System (local/internal Flask app)
+"""Medicine Admissible/Inadmissible Lookup System
 
-Features:
-- Fast case-insensitive partial search with autocomplete (no external services)
-- Central SQLite database shared by all users
-- Manage medicines (add/edit/delete) + import from Excel + export to Excel/PDF
-
-Project structure:
-- app.py
-- templates/
-- static/css/
-- static/js/
-- database/
-- uploads/
+Single-page Flask app for managing admissible/inadmissible medicine lists.
+- Search medicines with live autocomplete
+- Add, delete, toggle status (admissible ↔ inadmissible)
+- Import Excel (Column A = admissible, Column B = inadmissible) — replaces database
+- Export current list as Excel in the same format
 """
 
 from __future__ import annotations
 
 import io
 import os
-import re
 from datetime import datetime
 from typing import List, Optional, Tuple
 
 from flask import Flask, jsonify, render_template, request, send_file
-
 from flask_sqlalchemy import SQLAlchemy
 import pandas as pd
 
-# ReportLab for PDF export
-from reportlab.lib.pagesizes import letter
-
-from reportlab.pdfgen import canvas
-
-
 APP_DIR = os.path.abspath(os.path.dirname(__file__))
-DB_PATH = os.path.join(APP_DIR, "database", "chss_medicines.sqlite")
+DB_PATH = os.path.join(APP_DIR, "database", "medicines.sqlite")
 UPLOAD_DIR = os.path.join(APP_DIR, "uploads")
 
 os.makedirs(os.path.join(APP_DIR, "database"), exist_ok=True)
 os.makedirs(UPLOAD_DIR, exist_ok=True)
 
-
 app = Flask(__name__)
 app.config["SQLALCHEMY_DATABASE_URI"] = "sqlite:///" + DB_PATH.replace("\\", "/")
 app.config["SQLALCHEMY_TRACK_MODIFICATIONS"] = False
 
-# Lightweight SQLAlchemy usage
 db = SQLAlchemy(app)
 
 
 class Medicine(db.Model):
     __tablename__ = "medicines"
 
-    medicine_id = db.Column(db.Integer, primary_key=True)
-    medicine_name = db.Column(db.String(255), unique=True, nullable=False, index=True)
-    category = db.Column(db.String(20), nullable=False)
+    id = db.Column(db.Integer, primary_key=True)
+    name = db.Column(db.String(255), unique=True, nullable=False, index=True)
+    category = db.Column(db.String(20), nullable=False)  # "Admissible" or "Inadmissible"
 
     def to_dict(self):
-        return {
-            "medicine_id": self.medicine_id,
-            "medicine_name": self.medicine_name,
-            "category": self.category,
-        }
+        return {"id": self.id, "name": self.name, "category": self.category}
 
 
 VALID_CATEGORIES = {"Admissible", "Inadmissible"}
 
 
-def normalize_name(s: str) -> str:
-    """Normalize user input for matching/validation."""
+def normalize(s: str) -> str:
     return (s or "").strip()
 
 
-def validate_category(category: str) -> str:
-    category = normalize_name(category)
-    if category not in VALID_CATEGORIES:
-        raise ValueError("Invalid category")
-    return category
+def read_excel(filepath: str) -> Tuple[List[str], List[str]]:
+    """Read Excel where Column A = admissible medicines, Column B = inadmissible medicines.
 
-
-def alphabetic_medicine_name_sort_key(name: str) -> str:
-    # SQLite collation is fine; this keeps ordering consistent for exports.
-    return (name or "").lower()
-
-
-def get_medicines(q: Optional[str] = None, limit: int = 20) -> List[Medicine]:
-    """Return medicines for autocomplete/search.
-
-    Requirements:
-    - case insensitive
-    - ignore leading/trailing spaces
-    - match partial words
-
-    Implementation:
-    - normalize q
-    - query where medicine_name LIKE %q%
-    - SQLite LIKE is case-insensitive for ASCII by default.
+    Returns (admissible_list, inadmissible_list).
     """
-    if not q:
-        return (
-            Medicine.query.order_by(Medicine.medicine_name.asc()).limit(limit).all()
-        )
+    # Try reading with header row first (Column A = Admissible, Column B = Inadmissible)
+    df = pd.read_excel(filepath, header=0)
+    if df is None or df.empty:
+        # Fallback: read without header
+        df = pd.read_excel(filepath, header=None)
+        if df is None or df.empty:
+            return [], []
 
-    qn = normalize_name(q)
-    if not qn:
-        return []
+    admissible = []
+    inadmissible = []
 
-    # Partial match
-    like_pattern = f"%{qn}%"
-    # Using ilike for explicit case-insensitive behavior.
-    return (
-        Medicine.query.filter(Medicine.medicine_name.ilike(like_pattern))
-        .order_by(Medicine.medicine_name.asc())
-        .limit(limit)
-        .all()
-    )
+    # Find columns by name or position
+    cols = [str(c).strip().lower() for c in df.columns]
+
+    adm_col = None
+    inadm_col = None
+
+    # Try to find columns by name
+    for i, c in enumerate(cols):
+        if "admiss" in c and "in" not in c:
+            adm_col = df.columns[i]
+        elif "inadmiss" in c:
+            inadm_col = df.columns[i]
+
+    # Fallback to first two columns if names not found
+    if adm_col is None and len(df.columns) >= 1:
+        adm_col = df.columns[0]
+    if inadm_col is None and len(df.columns) >= 2:
+        inadm_col = df.columns[1]
+
+    if adm_col is not None:
+        for val in df[adm_col]:
+            name = normalize(str(val)) if pd.notna(val) else ""
+            if name:
+                admissible.append(name)
+
+    if inadm_col is not None:
+        for val in df[inadm_col]:
+            name = normalize(str(val)) if pd.notna(val) else ""
+            if name:
+                inadmissible.append(name)
+
+    return admissible, inadmissible
 
 
-def get_medicine_by_name_case_insensitive(name: str) -> Optional[Medicine]:
-    n = normalize_name(name)
-    if not n:
-        return None
-    return Medicine.query.filter(Medicine.medicine_name.ilike(n)).first()
-
-
-# Flask 3 removed before_first_request; ensure DB schema exists on startup.
 with app.app_context():
     db.create_all()
 
-# Optional: auto-import from the provided sample Excel if DB is empty.
-# This keeps the system usable immediately after first run.
-_SAMPLE_EXCEL = os.path.join(APP_DIR, "CHSS_Medicine_Database.xlsx")
-with app.app_context():
+    # Auto-import sample Excel if DB is empty
+    _SAMPLE = os.path.join(APP_DIR, "CHSS_Medicine_Database.xlsx")
     try:
-        existing_count = db.session.query(db.func.count(Medicine.medicine_id)).scalar() or 0
-        if existing_count == 0 and os.path.exists(_SAMPLE_EXCEL):
-            rows = read_excel_medicines(_SAMPLE_EXCEL)
-            dedup = {}
-            for name, cat in rows:
-                dedup[name.strip().lower()] = (name.strip(), cat)
-            for _, (name, cat) in dedup.items():
-                existing = Medicine.query.filter(Medicine.medicine_name.ilike(name)).first()
-                if existing:
-                    existing.category = cat
-                else:
-                    db.session.add(Medicine(medicine_name=name, category=cat))
+        count = db.session.query(db.func.count(Medicine.id)).scalar() or 0
+        if count == 0 and os.path.exists(_SAMPLE):
+            admissible, inadmissible = read_excel(_SAMPLE)
+            seen = set()
+            for name in admissible:
+                key = name.lower()
+                if key not in seen:
+                    db.session.add(Medicine(name=name, category="Admissible"))
+                    seen.add(key)
+            for name in inadmissible:
+                key = name.lower()
+                if key not in seen:
+                    db.session.add(Medicine(name=name, category="Inadmissible"))
+                    seen.add(key)
             db.session.commit()
     except Exception:
-        # Do not block startup if sample import fails.
         pass
 
 
+# ── Pages ────────────────────────────────────────────────────────────
 
-
-@app.route("/", methods=["GET"])
-def home():
+@app.route("/")
+def index():
     return render_template("index.html")
 
 
-@app.route("/search", methods=["GET"])
-def search():
-    q = request.args.get("q", "")
-    med = get_medicine_by_name_case_insensitive(q)
-    if not med:
-        return render_template("result.html", found=False, medicine=None)
-    return render_template("result.html", found=True, medicine=med)
+# ── API ──────────────────────────────────────────────────────────────
+
+@app.route("/api/search")
+def api_search():
+    q = normalize(request.args.get("q", ""))
+    if not q:
+        return jsonify([])
+
+    like = f"%{q}%"
+    meds = (
+        Medicine.query.filter(Medicine.name.ilike(like))
+        .order_by(Medicine.name.asc())
+        .limit(50)
+        .all()
+    )
+    return jsonify([m.to_dict() for m in meds])
 
 
-@app.route("/manage", methods=["GET"])
-def manage():
-    return render_template("manage.html")
+@app.route("/api/all")
+def api_all():
+    meds = Medicine.query.order_by(Medicine.name.asc()).all()
+    return jsonify([m.to_dict() for m in meds])
 
 
-# ---------- API: Stats + Autocomplete + Manage ----------
-
-@app.route("/api/stats", methods=["GET"])
+@app.route("/api/stats")
 def api_stats():
-    total = db.session.query(db.func.count(Medicine.medicine_id)).scalar() or 0
+    total = db.session.query(db.func.count(Medicine.id)).scalar() or 0
     admissible = (
-        db.session.query(db.func.count(Medicine.medicine_id))
+        db.session.query(db.func.count(Medicine.id))
         .filter(Medicine.category == "Admissible")
         .scalar()
         or 0
     )
-    inadmissible = total - admissible
-
-    return jsonify({
-        "total": total,
-        "admissible": admissible,
-        "inadmissible": inadmissible,
-    })
+    return jsonify({"total": total, "admissible": admissible, "inadmissible": total - admissible})
 
 
-@app.route("/api/autocomplete", methods=["GET"])
-def api_autocomplete():
-    q = request.args.get("q", "")
-    items = get_medicines(q=q, limit=12)
-
-    # Return medicine_name + category
-    return jsonify([
-        {"medicine_name": m.medicine_name, "category": m.category} for m in items
-    ])
-
-
-@app.route("/api/medicines", methods=["GET"])
-def api_list_medicines():
-    q = request.args.get("q", "")
-    if q and normalize_name(q):
-        items = get_medicines(q=q, limit=2000)
-    else:
-        items = Medicine.query.order_by(Medicine.medicine_name.asc()).limit(2000).all()
-
-    return jsonify([m.to_dict() for m in items])
-
-
-@app.route("/api/medicines/save", methods=["POST"])
-def api_save_medicine():
+@app.route("/api/add", methods=["POST"])
+def api_add():
     data = request.get_json(force=True, silent=True) or {}
+    name = normalize(data.get("name", ""))
+    category = normalize(data.get("category", ""))
 
-    medicine_id = data.get("medicine_id")
-    medicine_name = normalize_name(data.get("medicine_name", ""))
-    category = data.get("category", "")
+    if not name:
+        return jsonify({"error": "Medicine name is required."}), 400
+    if category not in VALID_CATEGORIES:
+        return jsonify({"error": "Category must be Admissible or Inadmissible."}), 400
 
-    if not medicine_name:
-        return jsonify({"error": "Medicine Name cannot be empty."}), 400
+    existing = Medicine.query.filter(Medicine.name.ilike(name)).first()
+    if existing:
+        return jsonify({"error": f"Medicine already exists as {existing.category}."}), 400
 
-    try:
-        category = validate_category(category)
-    except ValueError:
-        return jsonify({"error": "Invalid category."}), 400
-
-    # Duplicate name validation (case-insensitive)
-    existing = Medicine.query.filter(Medicine.medicine_name.ilike(medicine_name)).first()
-    if existing and (medicine_id is None or int(medicine_id) != existing.medicine_id):
-        return jsonify({"error": "Medicine name already exists."}), 400
-
-    if medicine_id:
-        med = Medicine.query.get(int(medicine_id))
-        if not med:
-            return jsonify({"error": "Medicine not found."}), 404
-        med.medicine_name = medicine_name
-        med.category = category
-        db.session.commit()
-        return jsonify({"message": "Medicine updated."})
-
-    med = Medicine(medicine_name=medicine_name, category=category)
+    med = Medicine(name=name, category=category)
     db.session.add(med)
     db.session.commit()
-    return jsonify({"message": "Medicine added."})
+    return jsonify({"message": f"{name} added as {category}.", "medicine": med.to_dict()})
 
 
-@app.route("/api/medicines/delete", methods=["POST"])
-def api_delete_medicine():
+@app.route("/api/delete", methods=["POST"])
+def api_delete():
     data = request.get_json(force=True, silent=True) or {}
-    medicine_id = data.get("medicine_id")
-    if medicine_id is None:
-        return jsonify({"error": "medicine_id is required."}), 400
+    med_id = data.get("id")
+    if med_id is None:
+        return jsonify({"error": "Medicine ID is required."}), 400
 
-    med = Medicine.query.get(int(medicine_id))
+    med = Medicine.query.get(int(med_id))
     if not med:
         return jsonify({"error": "Medicine not found."}), 404
 
     db.session.delete(med)
     db.session.commit()
-    return jsonify({"message": "Medicine deleted."})
+    return jsonify({"message": f"{med.name} deleted."})
 
 
-# ---------- Import/Export ----------
+@app.route("/api/toggle", methods=["POST"])
+def api_toggle():
+    """Toggle a medicine between Admissible ↔ Inadmissible."""
+    data = request.get_json(force=True, silent=True) or {}
+    med_id = data.get("id")
+    if med_id is None:
+        return jsonify({"error": "Medicine ID is required."}), 400
 
-def read_excel_medicines(excel_path: str) -> List[Tuple[str, str]]:
-    """Read an uploaded Excel and return (name, category) rows.
+    med = Medicine.query.get(int(med_id))
+    if not med:
+        return jsonify({"error": "Medicine not found."}), 404
 
-    Rules:
-    - Insert new medicines
-    - Update existing medicines
-    - Prevent duplicates
-    - Ignore blank rows
-
-    Assumes columns named like: Medicine Name / Name and Category.
-    """
-    df = pd.read_excel(excel_path)
-    if df is None or df.empty:
-        return []
-
-    # Attempt to locate columns
-    cols_lower = {c.lower().strip(): c for c in df.columns}
-
-    name_col = None
-    for key in ["medicine name", "medicine", "name", "medicine_name"]:
-        if key in cols_lower:
-            name_col = cols_lower[key]
-            break
-
-    cat_col = None
-    for key in ["category", "cat"]:
-        if key in cols_lower:
-            cat_col = cols_lower[key]
-            break
-
-    if not name_col or not cat_col:
-        raise ValueError("Excel must contain columns for Medicine Name and Category.")
-
-    rows: List[Tuple[str, str]] = []
-    for _, r in df.iterrows():
-        raw_name = r.get(name_col)
-        raw_cat = r.get(cat_col)
-        name = normalize_name(str(raw_name)) if pd.notna(raw_name) else ""
-        cat = normalize_name(str(raw_cat)) if pd.notna(raw_cat) else ""
-        if not name:
-            continue
-        # Only accept valid categories
-        if cat not in VALID_CATEGORIES:
-            continue
-        rows.append((name, cat))
-
-    return rows
+    med.category = "Inadmissible" if med.category == "Admissible" else "Admissible"
+    db.session.commit()
+    return jsonify({"message": f"{med.name} changed to {med.category}.", "medicine": med.to_dict()})
 
 
 @app.route("/api/import", methods=["POST"])
 def api_import():
+    """Import Excel: Column A = admissible, Column B = inadmissible. Replaces entire database."""
     if "file" not in request.files:
-        return jsonify({"error": "Missing file."}), 400
+        return jsonify({"error": "No file uploaded."}), 400
 
     f = request.files["file"]
-    if not f or f.filename == "":
-        return jsonify({"error": "Missing file."}), 400
+    if not f or not f.filename:
+        return jsonify({"error": "No file selected."}), 400
 
-    filename = f.filename
-    if not filename.lower().endswith(".xlsx"):
-        return jsonify({"error": "Only .xlsx files are supported."}), 400
+    if not f.filename.lower().endswith((".xlsx", ".xls")):
+        return jsonify({"error": "Only Excel files (.xlsx, .xls) are supported."}), 400
 
-    # Save upload locally
     stamp = datetime.utcnow().strftime("%Y%m%d%H%M%S")
-    saved_path = os.path.join(UPLOAD_DIR, f"import_{stamp}.xlsx")
-    f.save(saved_path)
+    saved = os.path.join(UPLOAD_DIR, f"import_{stamp}.xlsx")
+    f.save(saved)
 
     try:
-        rows = read_excel_medicines(saved_path)
+        admissible, inadmissible = read_excel(saved)
     except Exception as e:
-        return jsonify({"error": str(e)}), 400
+        return jsonify({"error": f"Failed to read Excel: {e}"}), 400
     finally:
-        # Keep file for debugging? Requirement doesn't mention; remove.
         try:
-            os.remove(saved_path)
+            os.remove(saved)
         except OSError:
             pass
 
-    inserted = 0
-    updated = 0
-
-    # Deduplicate within file by lowercased name keeping last
-    dedup = {}
-    for name, cat in rows:
-        dedup[name.strip().lower()] = (name.strip(), cat)
-
-    for _, (name, cat) in dedup.items():
-        existing = Medicine.query.filter(Medicine.medicine_name.ilike(name)).first()
-        if existing:
-            existing.category = cat
-            updated += 1
-        else:
-            db.session.add(Medicine(medicine_name=name, category=cat))
-            inserted += 1
+    # Replace entire database
+    Medicine.query.delete()
+    seen = set()
+    added = 0
+    for name in admissible:
+        key = name.lower()
+        if key not in seen:
+            db.session.add(Medicine(name=name, category="Admissible"))
+            seen.add(key)
+            added += 1
+    for name in inadmissible:
+        key = name.lower()
+        if key not in seen:
+            db.session.add(Medicine(name=name, category="Inadmissible"))
+            seen.add(key)
+            added += 1
 
     db.session.commit()
+    return jsonify({"message": f"Database replaced. {added} medicines imported.", "count": added})
 
-    return jsonify({"message": f"Import completed. Inserted {inserted}, updated {updated}."})
 
+@app.route("/api/export")
+def api_export():
+    """Export current database as Excel: Column A = admissible, Column B = inadmissible."""
+    admissible = (
+        Medicine.query.filter(Medicine.category == "Admissible")
+        .order_by(Medicine.name.asc())
+        .all()
+    )
+    inadmissible = (
+        Medicine.query.filter(Medicine.category == "Inadmissible")
+        .order_by(Medicine.name.asc())
+        .all()
+    )
 
-def export_dataframe_to_excel(df: pd.DataFrame) -> bytes:
+    max_len = max(len(admissible), len(inadmissible))
+    col_a = [m.name for m in admissible] + [""] * (max_len - len(admissible))
+    col_b = [m.name for m in inadmissible] + [""] * (max_len - len(inadmissible))
+
+    df = pd.DataFrame({"Admissible": col_a, "Inadmissible": col_b})
+
     bio = io.BytesIO()
     with pd.ExcelWriter(bio, engine="openpyxl") as writer:
         df.to_excel(writer, index=False, sheet_name="Medicines")
     bio.seek(0)
-    return bio.read()
 
-
-def export_to_pdf_bytes(df: pd.DataFrame) -> bytes:
-    bio = io.BytesIO()
-
-    # Use a built-in font (no external font files) for portability.
-    # Draw simple table.
-    c = canvas.Canvas(bio, pagesize=letter)
-    width, height = letter
-
-    x_margin = 40
-    y = height - 50
-
-    # Headers
-    c.setFont("Helvetica-Bold", 12)
-    c.drawString(x_margin, y, "Medicine Name")
-    c.drawString(x_margin + 320, y, "Category")
-    y -= 18
-
-    c.setFont("Helvetica", 10)
-
-    for _, row in df.iterrows():
-        if y < 50:
-            c.showPage()
-            y = height - 50
-            c.setFont("Helvetica", 10)
-
-        name = str(row["medicine_name"])
-        cat = str(row["category"])
-
-        c.drawString(x_margin, y, name[:58])
-        c.drawString(x_margin + 320, y, cat)
-        y -= 14
-
-    c.save()
-    bio.seek(0)
-    return bio.read()
-
-
-@app.route("/api/export/excel", methods=["POST"])
-def api_export_excel():
-    meds = Medicine.query.order_by(Medicine.medicine_name.asc()).all()
-    df = pd.DataFrame([{"medicine_name": m.medicine_name, "category": m.category} for m in meds])
-    df = df.sort_values(by="medicine_name", key=lambda s: s.str.lower())
-
-    data = export_dataframe_to_excel(df)
     return send_file(
-        io.BytesIO(data),
+        bio,
         mimetype="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
         as_attachment=True,
-        download_name="CHSS_Medicines.xlsx",
+        download_name="Medicine_List.xlsx",
     )
 
 
-@app.route("/api/export/pdf", methods=["POST"])
-def api_export_pdf():
-    meds = Medicine.query.order_by(Medicine.medicine_name.asc()).all()
-    df = pd.DataFrame([{"medicine_name": m.medicine_name, "category": m.category} for m in meds])
-    df = df.sort_values(by="medicine_name", key=lambda s: s.str.lower())
-
-    data = export_to_pdf_bytes(df)
-    return send_file(
-        io.BytesIO(data),
-        mimetype="application/pdf",
-        as_attachment=True,
-        download_name="CHSS_Medicines.pdf",
-    )
-
-
-@app.route("/health", methods=["GET"])
+@app.route("/health")
 def health():
     return jsonify({"ok": True})
 
 
 if __name__ == "__main__":
-    # Bind to all interfaces for internal network usage
     app.run(host="0.0.0.0", port=5000, debug=True)
-

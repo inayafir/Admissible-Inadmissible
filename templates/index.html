@@ -1,40 +1,83 @@
-{% extends 'base.html' %}
-{% block title %}Home - CHSS Medicine Lookup System{% endblock %}
-{% block content %}
-<section class="hero">
-  <h1 class="hero-title">Medicine lookup</h1>
-  <div class="search-wrap">
-    <form id="searchForm" autocomplete="off" method="GET" action="/search">
-      <input id="searchInput" name="q" type="text" placeholder="Search medicines..." aria-label="Search" />
-      <button type="submit" class="btn primary">Search</button>
-    </form>
-    <div id="autocomplete" class="autocomplete" role="listbox" aria-label="Autocomplete suggestions" hidden></div>
-  </div>
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Medicine Admissible / Inadmissible Lookup</title>
+  <link rel="stylesheet" href="/static/css/styles.css" />
+</head>
+<body>
 
-  <div class="stats">
-    <div class="stat-card">
-      <div class="stat-label">Total Medicines</div>
-      <div class="stat-value" id="statTotal">0</div>
+  <!-- Header -->
+  <header class="header">
+    <div class="header-inner">
+      <h1 class="logo">Medicine Lookup</h1>
+      <div class="header-stats">
+        <span class="stat-pill stat-total" id="statTotal">0 Total</span>
+        <span class="stat-pill stat-adm" id="statAdm">0 Admissible</span>
+        <span class="stat-pill stat-inadm" id="statInadm">0 Inadmissible</span>
+      </div>
     </div>
-    <div class="stat-card">
-      <div class="stat-label">Admissible Medicines</div>
-      <div class="stat-value" id="statAdmissible">0</div>
-    </div>
-    <div class="stat-card">
-      <div class="stat-label">Inadmissible Medicines</div>
-      <div class="stat-value" id="statInadmissible">0</div>
-    </div>
-  </div>
+  </header>
 
-  <div class="hint">Type a medicine name (partial matches supported). Suggestions appear instantly.</div>
-</section>
-{% endblock %}
-{% block scripts %}
-<script>
-  window.CHSS_AUTOCOMPLETE_ENDPOINT = '/api/autocomplete';
-  window.CHSS_STATS_ENDPOINT = '/api/stats';
-  window.CHSS_SEARCH_ENDPOINT = '/search';
-</script>
-<script src="/static/js/home.js"></script>
-{% endblock %}
+  <!-- Main Content -->
+  <main class="main">
 
+    <!-- SEARCH SECTION -->
+    <section class="search-section">
+      <label class="search-label" for="searchInput">Search for a medicine</label>
+      <div class="search-bar">
+        <input id="searchInput" type="text" placeholder="Type medicine name..." autocomplete="off" />
+        <button class="btn btn-blue" id="searchBtn">Search</button>
+      </div>
+      <div id="searchResults" class="search-results" hidden></div>
+    </section>
+
+    <!-- QUICK ADD SECTION -->
+    <section class="add-section">
+      <h2 class="section-title">Add New Medicine</h2>
+      <div class="add-row">
+        <input id="addName" type="text" placeholder="Medicine name" />
+        <select id="addCategory">
+          <option value="Admissible">Admissible</option>
+          <option value="Inadmissible">Inadmissible</option>
+        </select>
+        <button class="btn btn-green" id="addBtn">Add</button>
+      </div>
+      <div id="addMsg" class="msg" hidden></div>
+    </section>
+
+    <!-- IMPORT / EXPORT -->
+    <section class="io-section">
+      <div class="io-row">
+        <div class="io-group">
+          <h2 class="section-title">Import from Excel</h2>
+          <p class="hint">Column A = Admissible, Column B = Inadmissible. Replaces current list.</p>
+          <input type="file" id="importFile" accept=".xlsx,.xls" hidden />
+          <button class="btn btn-yellow" id="importBtn">Upload Excel</button>
+        </div>
+        <div class="io-group">
+          <h2 class="section-title">Download Current List</h2>
+          <p class="hint">Exports as Excel with Column A = Admissible, Column B = Inadmissible.</p>
+          <a class="btn btn-blue" id="exportBtn" href="/api/export" download>Download Excel</a>
+        </div>
+      </div>
+    </section>
+
+    <!-- FULL MEDICINE LIST -->
+    <section class="list-section">
+      <div class="list-header">
+        <h2 class="section-title">All Medicines</h2>
+        <input id="listFilter" type="text" placeholder="Filter list..." />
+      </div>
+      <div id="medicineList" class="medicine-list">Loading...</div>
+    </section>
+
+  </main>
+
+  <!-- Toast -->
+  <div id="toast" class="toast" hidden></div>
+
+  <script src="/static/js/app.js"></script>
+</body>
+</html>
