@@ -11,11 +11,18 @@
   <!-- Header -->
   <header class="header">
     <div class="header-inner">
-      <h1 class="logo">Medicine Lookup</h1>
-      <div class="header-stats">
-        <span class="stat-pill stat-total" id="statTotal">0 Total</span>
-        <span class="stat-pill stat-adm" id="statAdm">0 Admissible</span>
-        <span class="stat-pill stat-inadm" id="statInadm">0 Inadmissible</span>
+      <div class="header-left">
+        <h1 class="logo">Medicine Lookup</h1>
+        <span class="role-badge {{ user.role }}">{{ user.role|capitalize }}</span>
+      </div>
+      <div class="header-right">
+        <div class="header-stats">
+          <span class="stat-pill stat-total" id="statTotal">0 Total</span>
+          <span class="stat-pill stat-adm" id="statAdm">0 Admissible</span>
+          <span class="stat-pill stat-inadm" id="statInadm">0 Inadmissible</span>
+        </div>
+        <span class="header-user">{{ user.username }}</span>
+        <a href="/logout" class="btn btn-sm btn-red">Logout</a>
       </div>
     </div>
   </header>
@@ -23,7 +30,7 @@
   <!-- Main Content -->
   <main class="main">
 
-    <!-- SEARCH SECTION -->
+    <!-- SEARCH SECTION (visible to all) -->
     <section class="search-section">
       <label class="search-label" for="searchInput">Search for a medicine</label>
       <div class="search-bar">
@@ -33,7 +40,9 @@
       <div id="searchResults" class="search-results" hidden></div>
     </section>
 
-    <!-- QUICK ADD SECTION -->
+    {% if user.role == 'admin' %}
+
+    <!-- QUICK ADD SECTION (admin only) -->
     <section class="add-section">
       <h2 class="section-title">Add New Medicine</h2>
       <div class="add-row">
@@ -47,24 +56,43 @@
       <div id="addMsg" class="msg" hidden></div>
     </section>
 
-    <!-- IMPORT / EXPORT -->
+    <!-- IMPORT / EXPORT (admin only) -->
     <section class="io-section">
       <div class="io-row">
         <div class="io-group">
           <h2 class="section-title">Import from Excel</h2>
-          <p class="hint">Column A = Admissible, Column B = Inadmissible. Replaces current list.</p>
+          <p class="hint">Multi-sheet Excel: each sheet = letter (A, B, C...). Col A = Admissible, Col B = Inadmissible. Replaces current list.</p>
           <input type="file" id="importFile" accept=".xlsx,.xls" hidden />
           <button class="btn btn-yellow" id="importBtn">Upload Excel</button>
         </div>
         <div class="io-group">
           <h2 class="section-title">Download Current List</h2>
-          <p class="hint">Exports as Excel with Column A = Admissible, Column B = Inadmissible.</p>
+          <p class="hint">Exports as multi-sheet Excel grouped by first letter (A, B, C...).</p>
           <a class="btn btn-blue" id="exportBtn" href="/api/export" download>Download Excel</a>
         </div>
       </div>
     </section>
 
-    <!-- FULL MEDICINE LIST -->
+    <!-- USER MANAGEMENT (admin only) -->
+    <section class="users-section">
+      <h2 class="section-title">Manage Users</h2>
+      <div class="add-row">
+        <input id="newUsername" type="text" placeholder="Username" />
+        <input id="newPassword" type="password" placeholder="Password" />
+        <select id="newRole">
+          <option value="user">User (search only)</option>
+          <option value="admin">Admin (full access)</option>
+        </select>
+        <button class="btn btn-green" id="addUserBtn">Add User</button>
+      </div>
+      <div id="userMsg" class="msg" hidden></div>
+
+      <div id="userList" class="medicine-list" style="margin-top:12px">Loading users...</div>
+    </section>
+
+    {% endif %}
+
+    <!-- FULL MEDICINE LIST (visible to all) -->
     <section class="list-section">
       <div class="list-header">
         <h2 class="section-title">All Medicines</h2>
@@ -78,6 +106,9 @@
   <!-- Toast -->
   <div id="toast" class="toast" hidden></div>
 
+  <script>
+    window.USER_ROLE = "{{ user.role }}";
+  </script>
   <script src="/static/js/app.js"></script>
 </body>
 </html>

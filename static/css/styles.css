@@ -26,6 +26,60 @@ body {
   background: var(--gray-bg);
 }
 
+/* ── Login Page ──────────────────────────────────────────────── */
+.login-body {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 100vh;
+  background: var(--navy);
+}
+.login-wrap {
+  width: 100%;
+  max-width: 400px;
+  padding: 20px;
+}
+.login-card {
+  background: var(--white);
+  border-radius: 16px;
+  padding: 32px;
+  box-shadow: 0 8px 32px rgba(0,0,0,0.2);
+}
+.login-title {
+  font-size: 28px;
+  font-weight: 800;
+  text-align: center;
+  color: var(--navy);
+  margin-bottom: 4px;
+}
+.login-sub {
+  text-align: center;
+  color: var(--muted);
+  font-weight: 600;
+  margin-bottom: 24px;
+}
+.login-error {
+  background: var(--red-lt);
+  color: #b91c1c;
+  padding: 10px 14px;
+  border-radius: 8px;
+  font-weight: 700;
+  margin-bottom: 16px;
+  text-align: center;
+}
+.login-form { display: flex; flex-direction: column; gap: 16px; }
+.login-field { display: flex; flex-direction: column; gap: 6px; }
+.login-field span { font-weight: 700; color: var(--navy); }
+.login-field input {
+  padding: 12px 14px;
+  font-size: 17px;
+  border: 2px solid var(--gray-bd);
+  border-radius: 10px;
+  outline: none;
+}
+.login-field input:focus { border-color: var(--blue); }
+.login-btn { width: 100%; justify-content: center; margin-top: 8px; }
+
 /* ── Header ───────────────────────────────────────────────────── */
 .header {
   background: var(--navy);
@@ -44,10 +98,35 @@ body {
   gap: 16px;
   flex-wrap: wrap;
 }
+.header-left {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.header-right {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
 .logo {
   font-size: 24px;
   font-weight: 800;
   letter-spacing: 0.5px;
+}
+.role-badge {
+  padding: 3px 12px;
+  border-radius: 12px;
+  font-weight: 800;
+  font-size: 13px;
+  text-transform: uppercase;
+}
+.role-badge.admin { background: var(--yellow); color: var(--navy); }
+.role-badge.user  { background: var(--blue-lt); color: var(--navy); }
+.header-user {
+  font-weight: 700;
+  font-size: 15px;
+  opacity: 0.85;
 }
 .header-stats {
   display: flex;
@@ -196,6 +275,9 @@ section {
 }
 .io-group { flex: 1; min-width: 260px; }
 
+/* ── User Management ─────────────────────────────────────────── */
+.users-section { border-left: 5px solid var(--blue); }
+
 /* ── Medicine List ────────────────────────────────────────────── */
 .list-section { border-left: 5px solid var(--navy); }
 .list-header {
@@ -310,6 +392,7 @@ section {
 /* ── Responsive ───────────────────────────────────────────────── */
 @media (max-width: 700px) {
   .header-inner { flex-direction: column; align-items: flex-start; }
+  .header-left, .header-right { width: 100%; }
   .search-bar { flex-direction: column; }
   .add-row { flex-direction: column; }
   .add-row input, .add-row select { width: 100%; }

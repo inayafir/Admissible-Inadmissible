@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Login - Medicine Lookup</title>
+  <link rel="stylesheet" href="/static/css/styles.css" />
+</head>
+<body class="login-body">
+
+  <div class="login-wrap">
+    <div class="login-card">
+      <h1 class="login-title">Medicine Lookup</h1>
+      <p class="login-sub">Admissible / Inadmissible System</p>
+
+      {% if error %}
+      <div class="login-error">{{ error }}</div>
+      {% endif %}
+
+      <form method="POST" action="/login" class="login-form">
+        <label class="login-field">
+          <span>Username</span>
+          <input type="text" name="username" required autofocus placeholder="Enter username" />
+        </label>
+        <label class="login-field">
+          <span>Password</span>
+          <input type="password" name="password" required placeholder="Enter password" />
+        </label>
+        <button type="submit" class="btn btn-blue login-btn">Login</button>
+      </form>
+    </div>
+  </div>
+
+</body>
+</html>
