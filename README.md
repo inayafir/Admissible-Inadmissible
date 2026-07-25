@@ -1,6 +1,6 @@
 # Medicine Admissible / Inadmissible Lookup System
 
-A single-page web application for managing admissible and inadmissible medicine lists. Designed for local deployment by non-technical users.
+A single-page web application for managing admissible and inadmissible medicine lists.
 
 ---
 
